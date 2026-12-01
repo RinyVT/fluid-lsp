@@ -21,6 +21,8 @@ use TYPO3\CMS\Fluid\Core\ViewHelper\ViewHelperResolverFactoryInterface;
 ini_set('display_errors', 'stderr');
 // Host PHP is often newer than the project's, and TYPO3 turns deprecations into exceptions.
 error_reporting(E_ALL & ~E_DEPRECATED & ~E_USER_DEPRECATED);
+// Building the TCA schema on a cold cache exceeds 128M.
+ini_set('memory_limit', '1G');
 
 $projectPath = realpath($argv[1] ?? (string)getcwd());
 if ($projectPath === false || !is_file($projectPath . '/vendor/autoload.php')) {

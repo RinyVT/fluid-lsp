@@ -327,7 +327,7 @@ final class LanguageServer
         if (str_contains($target[1], '::')) {
             $file = $this->registry->componentTemplateOf($target[1]);
 
-            return $file === null ? null : self::location(self::uriOf($file), 0);
+            return $file === null ? null : self::location(self::uriOf(realpath($file) ?: $file), 0);
         }
         $class = new ReflectionClass($target[1]);
 
