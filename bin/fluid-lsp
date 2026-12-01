@@ -11,7 +11,9 @@ use RinyVT\FluidLsp\Server\Transport;
 use RinyVT\FluidLsp\ViewHelper\ViewHelperRegistry;
 use TYPO3\CMS\Core\Core\Bootstrap;
 use TYPO3\CMS\Core\Core\SystemEnvironmentBuilder;
+use TYPO3\CMS\Core\DependencyInjection\FailsafeContainer;
 use TYPO3\CMS\Core\Localization\TranslationDomainMapper;
+use TYPO3\CMS\Core\Package\PackageManager;
 use TYPO3\CMS\Core\Utility\GeneralUtility;
 use TYPO3\CMS\Fluid\Core\Rendering\RenderingContextFactory;
 use TYPO3\CMS\Fluid\Core\ViewHelper\ViewHelperResolverFactoryInterface;
@@ -43,6 +45,17 @@ $container = Bootstrap::init($classLoader);
 // init() applied the project's displayErrors and an exception handler that echoes to stdout.
 ini_set('display_errors', 'stderr');
 restore_exception_handler();
+// Without config/system/settings.php TYPO3 forces failsafe mode, which skips ext_localconf.php.
+if ($container instanceof FailsafeContainer) {
+    foreach ($container->get(PackageManager::class)->getActivePackages() as $package) {
+        $file = $package->getPackagePath() . 'ext_localconf.php';
+        try {
+            is_file($file) && (static fn () => require $file)();
+        } catch (Throwable $e) {
+            fwrite(STDERR, $package->getPackageKey() . '/ext_localconf.php: ' . $e->getMessage() . "\n");
+        }
+    }
+}
 $resolver = $container->get(ViewHelperResolverFactoryInterface::class)->create();
 
 $registry = new ViewHelperRegistry($classLoader, $resolver);

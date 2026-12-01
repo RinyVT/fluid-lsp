@@ -11,6 +11,9 @@ use RecursiveIteratorIterator;
 use ReflectionClass;
 use SplFileInfo;
 use Throwable;
+use TYPO3Fluid\Fluid\Core\Component\ComponentDefinitionProviderInterface;
+use TYPO3Fluid\Fluid\Core\Component\ComponentListProviderInterface;
+use TYPO3Fluid\Fluid\Core\Component\ComponentTemplateResolverInterface;
 use TYPO3Fluid\Fluid\Core\ViewHelper\ArgumentDefinition;
 use TYPO3Fluid\Fluid\Core\ViewHelper\ViewHelperInterface;
 use TYPO3Fluid\Fluid\Core\ViewHelper\ViewHelperResolver;
@@ -22,7 +25,7 @@ final class ViewHelperRegistry
     /** @var array<string, array<string, class-string<ViewHelperInterface>>> */
     private array $classesByPhpNamespace = [];
 
-    /** @var array<class-string<ViewHelperInterface>, array<string, ArgumentDefinition>> */
+    /** @var array<string, array<string, ArgumentDefinition>> */
     private array $argumentsByClass = [];
 
     public function __construct(
@@ -70,14 +73,14 @@ final class ViewHelperRegistry
 
     /**
      * @param array<string, list<string>> $namespaces
-     * @return array<string, class-string<ViewHelperInterface>> "f:format.date" => class
+     * @return array<string, string> "f:format.date" => class, "my:card" => "Collection::card" for components
      */
     public function all(array $namespaces): array
     {
         $all = [];
         foreach ($namespaces as $prefix => $phpNamespaces) {
             foreach ($phpNamespaces as $phpNamespace) {
-                foreach ($this->classesIn($phpNamespace) as $name => $className) {
+                foreach ($this->componentsIn($phpNamespace) ?? $this->classesIn($phpNamespace) as $name => $className) {
                     $all[$prefix . ':' . $name] = $className;
                 }
             }
@@ -88,13 +91,23 @@ final class ViewHelperRegistry
     }
 
     /**
-     * @param class-string<ViewHelperInterface> $className
+     * @param string $className as returned by all()
      * @return array<string, ArgumentDefinition>
      */
     public function argumentsOf(string $className): array
     {
         if (!isset($this->argumentsByClass[$className])) {
             try {
+                if (str_contains($className, '::')) {
+                    [$collectionClass, $name] = explode('::', $className, 2);
+                    $collection = $this->resolver->getResolverDelegate($collectionClass);
+                    $this->argumentsByClass[$className] = $collection instanceof ComponentDefinitionProviderInterface
+                        ? $collection->getComponentDefinition($name)->getArgumentDefinitions()
+                        : [];
+
+                    return $this->argumentsByClass[$className];
+                }
+                /** @var class-string<ViewHelperInterface> $className */
                 $viewHelper = $this->resolver->createViewHelperInstanceFromClassName($className);
                 $this->argumentsByClass[$className] = $this->resolver->getArgumentDefinitionsForViewHelper($viewHelper);
             } catch (Throwable) {
@@ -107,10 +120,31 @@ final class ViewHelperRegistry
     }
 
     /**
-     * @param class-string $className
+     * @return string|null the template file, or null if $className is not a component
      */
+    public function componentTemplateOf(string $className): ?string
+    {
+        if (!str_contains($className, '::')) {
+            return null;
+        }
+        [$collectionClass, $name] = explode('::', $className, 2);
+        try {
+            $collection = $this->resolver->getResolverDelegate($collectionClass);
+
+            return $collection instanceof ComponentTemplateResolverInterface
+                ? $collection->getTemplatePaths()->resolveTemplateFileForControllerAndActionAndFormat('Default', $collection->resolveTemplateName($name))
+                : null;
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
     public static function descriptionOf(string $className): string
     {
+        // Components have no class of their own.
+        if (!class_exists($className)) {
+            return '';
+        }
         $lines = [];
         foreach (explode("\n", (string)(new ReflectionClass($className))->getDocComment()) as $line) {
             $line = (string)preg_replace('/^\s*(?:\/\*\*|\*\/|\*)\s?/', '', rtrim($line));
@@ -120,6 +154,32 @@ final class ViewHelperRegistry
         }
 
         return trim(implode("\n", $lines));
+    }
+
+    /**
+     * Fluid 4+ component collections are registered by class name instead of PHP namespace.
+     * Not cached, so new component templates show up without a restart.
+     *
+     * @return array<string, string>|null "card" => "Collection::card", null if not a collection
+     */
+    private function componentsIn(string $phpNamespace): ?array
+    {
+        if (!is_a($phpNamespace, ComponentListProviderInterface::class, true)) {
+            return null;
+        }
+        try {
+            $collection = $this->resolver->getResolverDelegate($phpNamespace);
+            $names = $collection instanceof ComponentListProviderInterface ? $collection->getAvailableComponents() : [];
+        } catch (Throwable) {
+            return [];
+        }
+
+        $components = [];
+        foreach ($names as $name) {
+            $components[$name] = $phpNamespace . '::' . $name;
+        }
+
+        return $components;
     }
 
     /**

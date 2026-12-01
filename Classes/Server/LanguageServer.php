@@ -324,6 +324,11 @@ final class LanguageServer
         if ($target === null) {
             return null;
         }
+        if (str_contains($target[1], '::')) {
+            $file = $this->registry->componentTemplateOf($target[1]);
+
+            return $file === null ? null : self::location(self::uriOf($file), 0);
+        }
         $class = new ReflectionClass($target[1]);
 
         return self::location(self::uriOf((string)$class->getFileName()), max(0, (int)$class->getStartLine() - 1));
@@ -422,7 +427,7 @@ final class LanguageServer
      * The ViewHelper, or ViewHelper argument, under the cursor.
      *
      * @param array<string, mixed> $params
-     * @return array{string, class-string, ArgumentDefinition|null}|null
+     * @return array{string, string, ArgumentDefinition|null}|null
      */
     private function targetAt(array $params): ?array
     {
