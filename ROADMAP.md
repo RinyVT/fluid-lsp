@@ -26,8 +26,8 @@ The proposal also lists:
   ViewHelper needs `:lsp restart`. Fix: rescan on `workspace/didChangeWatchedFiles` for `*ViewHelper.php`.
 - **Extension repos:** repos with `.Build/vendor` aren't detected. The root detection looks for `vendor/typo3/cms-core`
   only.
-- **No `settings.php`:** TYPO3 boots in failsafe mode, so the server loads each `ext_localconf.php` itself. A failing one
-  is logged to stderr and skipped.
+- **No `settings.php`:** the server boots TYPO3 with a stand-in config in the temp dir (only an encryption key, plus the
+  project's `additional.php`), so YAML or other config that the deployment turns into `settings.php` is not applied.
 - **Classic (non-composer) installs:** untested.
 - **Diagnostics:**
   - Fluid's parser stops at the first error and only gives a reliable line, so the whole line is marked.
